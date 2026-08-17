@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Seminar Attendance</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, Roboto, Arial, sans-serif; background:#f4f6f8; margin:0; min-height:100vh; }
+    .screen { display:none; min-height:100vh; }
+    .screen.active { display:flex; flex-direction:column; }
+    /* LOGIN */
+    #loginScreen.active { align-items:center; justify-content:center; }
+    .card { background:#fff; padding:32px 24px; border-radius:14px; box-shadow:0 2px 14px rgba(0,0,0,0.1); width:90%; max-width:340px; text-align:center; }
+    .card h2 { margin-top:0; color:#1f2937; }
+    .card .sub { color:#6b7280; font-size:13px; margin-top:-8px; margin-bottom:16px; }
+    input { width:100%; padding:13px; margin:8px 0; border:1px solid #d1d5db; border-radius:8px; font-size:16px; }
+    button { width:100%; padding:13px; margin-top:10px; background:#2563eb; color:#fff; border:none; border-radius:8px; font-size:16px; font-weight:600; cursor:pointer; }
+    button.secondary { background:#e5e7eb; color:#374151; }
+    button.day1 { background:#2563eb; }
+    button.day2 { background:#7c3aed; }
+    button.marked { background:#dcfce7; color:#15803d; cursor:default; }
+    button:disabled { opacity:0.7; cursor:default; }
+    #loginError { color:#dc2626; margin-top:8px; font-size:14px; min-height:18px; }
+    /* TOP BAR */
+    .topbar { background:#1f2937; color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+    .topbar .who { font-size:14px; opacity:0.85; }
+    .topbar button { width:auto; padding:8px 14px; margin:0; font-size:13px; background:#374151; }
+    /* SCANNER AREA */
+    .scanArea { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; }
+    .scanArea .hint { color:#6b7280; font-size:14px; margin-top:16px; text-align:center; }
+    .bigScanBtn { width:180px; height:180px; border-radius:50%; background:#2563eb; color:#fff; font-size:18px; font-weight:700; border:none; box-shadow:0 4px 18px rgba(37,99,235,0.35); }
+    #reader { width:100%; max-width:380px; border-radius:12px; overflow:hidden; }
+    .cancelScan { max-width:380px; background:#e5e7eb; color:#374151; }
+    /* DETAILS CARD */
+    .detailsWrap { padding:16px; flex:1; overflow-y:auto; }
+    .detailsCard { background:#fff; border-radius:14px; padding:20px; box-shadow:0 1px 8px rgba(0,0,0,0.06); }
+    .detailsCard h3 { margin:0 0 2px; color:#1f2937; }
+    .detailsCard .role { color:#2563eb; font-size:13px; font-weight:600; margin-bottom:14px; }
+    .detailsCard .row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid #f1f5f9; font-size:14px; }
+    .detailsCard .row .k { color:#6b7280; }
+    .detailsCard .row .v { color:#1f2937; text-align:right; max-width:60%; }
+    .markMsg { text-align:center; padding:10px; margin:10px 0; border-radius:8px; font-size:14px; font-weight:600; }
+    .msg-ok { background:#dcfce7; color:#15803d; }
+    .msg-dupe { background:#fef9c3; color:#854d0e; }
+    .msg-err { background:#fee2e2; color:#b91c1c; }
+    /* ADMIN */
+    .stats { display:flex; gap:12px; padding:16px; flex-wrap:wrap; }
+    .stat { flex:1; min-width:120px; background:#fff; border-radius:12px; padding:18px; text-align:center; box-shadow:0 1px 6px rgba(0,0,0,0.06); }
+    .stat .num { font-size:28px; font-weight:700; color:#2563eb; }
+    .stat .label { font-size:13px; color:#6b7280; margin-top:4px; }
+    .note { margin:0 16px; padding:14px; background:#eff6ff; border-radius:10px; font-size:13px; color:#1e40af; line-height:1.5; }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN -->
+  <div id="loginScreen" class="screen active">
+    <div class="card">
+      <h2>Seminar Attendance</h2>
+      <div class="sub">Admins &amp; Volunteers</div>
+      <input type="text" id="loginId" placeholder="Admin ID / Volunteer ID" autocapitalize="none">
+      <input type="password" id="loginPin" placeholder="PIN" inputmode="numeric">
+      <button id="loginBtn" onclick="doLogin()">Log In</button>
+      <div id="loginError"></div>
+    </div>
+  </div>
+
+  <!-- VOLUNTEER SCANNER -->
+  <div id="scannerScreen" class="screen">
+    <div class="topbar">
+      <span class="who" id="scannerWho"></span>
+      <button onclick="doLogout()">Log out</button>
+    </div>
+
+    <div id="scanIdle" class="scanArea">
+      <button class="bigScanBtn" onclick="startScan()">SCAN<br>QR</button>
+      <div class="hint">Tap to scan a candidate's badge</div>
+    </div>
+
+    <div id="scanActive" class="scanArea" style="display:none;">
+      <div id="reader"></div>
+      <button class="cancelScan" onclick="cancelScan()">Cancel</button>
+    </div>
+
+    <div id="detailsView" class="detailsWrap" style="display:none;">
+      <div class="detailsCard">
+        <h3 id="dName">–</h3>
+        <div class="role" id="dRole"></div>
+        <div class="row"><span class="k">Registration ID</span><span class="v" id="dRegId"></span></div>
+        <div class="row"><span class="k">Designation</span><span class="v" id="dDesignation"></span></div>
+        <div class="row"><span class="k">Institution</span><span class="v" id="dOrg"></span></div>
+        <div class="row"><span class="k">Mobile</span><span class="v" id="dMobile"></span></div>
+        <div class="row"><span class="k">Gender</span><span class="v" id="dGender"></span></div>
+        <div class="row"><span class="k">Mode</span><span class="v" id="dMode"></span></div>
+        <div class="row"><span class="k">Dietary</span><span class="v" id="dDietary"></span></div>
+        <div class="row"><span class="k">Email</span><span class="v" id="dEmail"></span></div>
+      </div>
+      <div id="markMsg"></div>
+      <button id="day1Btn" class="day1" onclick="doMark('Day1')">Mark Attendance Day 1</button>
+      <button id="day2Btn" class="day2" onclick="doMark('Day2')">Mark Attendance Day 2</button>
+      <button class="secondary" onclick="resetToScan()">Scan Next</button>
+    </div>
+
+    <div id="notFoundView" class="scanArea" style="display:none;">
+      <div class="msg-err markMsg" id="notFoundMsg" style="width:100%; max-width:340px;"></div>
+      <button onclick="resetToScan()">Try Again</button>
+    </div>
+  </div>
+
+  <!-- ADMIN -->
+  <div id="adminScreen" class="screen">
+    <div class="topbar">
+      <span class="who" id="adminWho"></span>
+      <button onclick="doLogout()">Log out</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="num" id="statTotal">–</div><div class="label">Total registered</div></div>
+      <div class="stat"><div class="num" id="statDay1">–</div><div class="label">Present Day 1</div></div>
+      <div class="stat"><div class="num" id="statDay2">–</div><div class="label">Present Day 2</div></div>
+    </div>
+    <div class="note">
+      Attendance updates live in "Registered Candidates". QR codes for badges are generated
+      automatically in the Sheet via the Attendance Tools menu — see the setup guide.
+    </div>
+  </div>
+
+  <script>
+    // ======= SET THIS to your deployed Apps Script Web App URL (ends in /exec) =======
+    const APPS_SCRIPT_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
+    // ===================================================================================
+
+    const IDLE_LIMIT_MS = 15 * 60 * 1000; // 15 minutes
+    let scanner = null;
+    let currentRegId = null;
+
+    async function callApi(action, payload) {
+      const res = await fetch(APPS_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids CORS preflight
+        body: JSON.stringify({ action, payload })
+      });
+      return res.json();
+    }
+
+    function showScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+    function showScanSub(id) {
+      ['scanIdle', 'scanActive', 'detailsView', 'notFoundView'].forEach(s => {
+        document.getElementById(s).style.display = (s === id) ? '' : 'none';
+      });
+    }
+    function touchActivity() {
+      localStorage.setItem('lastActive', Date.now().toString());
+    }
+
+    // ---------- LOGIN ----------
+    async function doLogin() {
+      const idVal = document.getElementById('loginId').value.trim();
+      const pinVal = document.getElementById('loginPin').value.trim();
+      const btn = document.getElementById('loginBtn');
+      const err = document.getElementById('loginError');
+      err.textContent = '';
+      if (!idVal || !pinVal) { err.textContent = 'Enter your ID and PIN'; return; }
+      btn.disabled = true; btn.textContent = 'Logging in...';
+      try {
+        const res = await callApi('login', { id: idVal, pin: pinVal });
+        btn.disabled = false; btn.textContent = 'Log In';
+        if (res.success) {
+          localStorage.setItem('token', res.token);
+          localStorage.setItem('role', res.role);
+          localStorage.setItem('name', res.name);
+          touchActivity();
+          enterApp(res.role, res.name);
+        } else {
+          err.textContent = 'Invalid ID or PIN (or account marked Inactive)';
+        }
+      } catch (e) {
+        btn.disabled = false; btn.textContent = 'Log In';
+        err.textContent = 'Network error: ' + e.message;
+      }
+    }
+    document.getElementById('loginPin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+    function enterApp(role, name) {
+      if (role === 'Admin') {
+        document.getElementById('adminWho').textContent = name + ' (Admin)';
+        showScreen('adminScreen');
+        loadStats();
+      } else {
+        document.getElementById('scannerWho').textContent = name + ' (Volunteer)';
+        showScreen('scannerScreen');
+        resetToScan();
+      }
+    }
+
+    async function doLogout(expired) {
+      const token = localStorage.getItem('token');
+      stopCamera();
+      if (token) { try { await callApi('logout', { token }); } catch (e) {} }
+      localStorage.removeItem('token');
+      localStorage.removeItem('role');
+      localStorage.removeItem('name');
+      localStorage.removeItem('lastActive');
+      showScreen('loginScreen');
+      document.getElementById('loginId').value = '';
+      document.getElementById('loginPin').value = '';
+      if (expired) document.getElementById('loginError').textContent = 'Logged out after 15 minutes of inactivity';
+    }
+
+    // ---------- SCAN FLOW ----------
+    function resetToScan() {
+      currentRegId = null;
+      showScanSub('scanIdle');
+    }
+
+    function startScan() {
+      showScanSub('scanActive');
+      scanner = new Html5Qrcode('reader');
+      scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: 240 },
+        onScanSuccess,
+        () => {}
+      ).catch(err => {
+        showScanSub('notFoundView');
+        document.getElementById('notFoundMsg').textContent = 'Camera error: ' + err;
+      });
+    }
+
+    function stopCamera() {
+      if (scanner) {
+        try { scanner.stop().then(() => scanner.clear()); } catch (e) {}
+        scanner = null;
+      }
+    }
+
+    function cancelScan() {
+      stopCamera();
+      resetToScan();
+    }
+
+    async function onScanSuccess(decodedText) {
+      stopCamera();
+      touchActivity();
+      currentRegId = decodedText;
+      const token = localStorage.getItem('token');
+      try {
+        const res = await callApi('getCandidateDetails', { token, regId: decodedText });
+        if (res.expired) { doLogout(true); return; }
+        if (!res.success) {
+          showScanSub('notFoundView');
+          document.getElementById('notFoundMsg').textContent = res.message;
+          return;
+        }
+        renderDetails(res.details, res.day1Marked, res.day2Marked);
+        showScanSub('detailsView');
+      } catch (e) {
+        showScanSub('notFoundView');
+        document.getElementById('notFoundMsg').textContent = 'Network error: ' + e.message;
+      }
+    }
+
+    function renderDetails(d, day1Marked, day2Marked) {
+      document.getElementById('dName').textContent = d.name || d.regId;
+      document.getElementById('dRole').textContent = d.participatingAs || '';
+      document.getElementById('dRegId').textContent = d.regId;
+      document.getElementById('dDesignation').textContent = d.designation;
+      document.getElementById('dOrg').textContent = d.org;
+      document.getElementById('dMobile').textContent = d.mobile;
+      document.getElementById('dGender').textContent = d.gender;
+      document.getElementById('dMode').textContent = d.mode;
+      document.getElementById('dDietary').textContent = d.dietary;
+      document.getElementById('dEmail').textContent = d.email;
+      document.getElementById('markMsg').innerHTML = '';
+      setDayButtonState('day1Btn', day1Marked, 'Day 1');
+      setDayButtonState('day2Btn', day2Marked, 'Day 2');
+    }
+
+    function setDayButtonState(btnId, marked, label) {
+      const btn = document.getElementById(btnId);
+      if (marked) {
+        btn.classList.add('marked');
+        btn.disabled = true;
+        btn.textContent = '✓ ' + label + ' Already Marked';
+      } else {
+        btn.classList.remove('marked');
+        btn.disabled = false;
+        btn.textContent = 'Mark Attendance ' + label;
+      }
+    }
+
+    async function doMark(day) {
+      if (!currentRegId) return;
+      touchActivity();
+      const token = localStorage.getItem('token');
+      const btn = document.getElementById(day === 'Day1' ? 'day1Btn' : 'day2Btn');
+      btn.disabled = true;
+      try {
+        const res = await callApi('markAttendance', { token, regId: currentRegId, day });
+        const msgEl = document.getElementById('markMsg');
+        if (res.expired) { doLogout(true); return; }
+        if (res.success) {
+          msgEl.innerHTML = '<div class="markMsg msg-ok">✓ ' + res.message + '</div>';
+          setDayButtonState(day === 'Day1' ? 'day1Btn' : 'day2Btn', true, day === 'Day1' ? 'Day 1' : 'Day 2');
+        } else if (res.duplicate) {
+          msgEl.innerHTML = '<div class="markMsg msg-dupe">⚠ ' + res.message + '</div>';
+          setDayButtonState(day === 'Day1' ? 'day1Btn' : 'day2Btn', true, day === 'Day1' ? 'Day 1' : 'Day 2');
+        } else {
+          msgEl.innerHTML = '<div class="markMsg msg-err">✗ ' + res.message + '</div>';
+          btn.disabled = false;
+        }
+      } catch (e) {
+        document.getElementById('markMsg').innerHTML = '<div class="markMsg msg-err">Network error: ' + e.message + '</div>';
+        btn.disabled = false;
+      }
+    }
+
+    // ---------- ADMIN ----------
+    async function loadStats() {
+      const token = localStorage.getItem('token');
+      try {
+        const res = await callApi('getStats', { token });
+        if (!res.success) { doLogout(true); return; }
+        document.getElementById('statTotal').textContent = res.total;
+        document.getElementById('statDay1').textContent = res.day1;
+        document.getElementById('statDay2').textContent = res.day2;
+      } catch (e) {}
+    }
+
+    // ---------- IDLE AUTO-LOGOUT ----------
+    setInterval(() => {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const last = parseInt(localStorage.getItem('lastActive') || '0', 10);
+      if (Date.now() - last > IDLE_LIMIT_MS) doLogout(true);
+    }, 20000);
+
+    ['click', 'touchstart', 'keydown', 'mousemove'].forEach(evt =>
+      document.addEventListener(evt, touchActivity)
+    );
+
+    // Resume session on page load/refresh — volunteers stay logged in across scans
+    window.addEventListener('load', async () => {
+      const token = localStorage.getItem('token');
+      const role = localStorage.getItem('role');
+      const name = localStorage.getItem('name');
+      if (!token || !role) { showScreen('loginScreen'); return; }
+      const last = parseInt(localStorage.getItem('lastActive') || '0', 10);
+      if (Date.now() - last > IDLE_LIMIT_MS) { doLogout(true); return; }
+      try {
+        const res = await callApi('checkSession', { token });
+        if (res.valid) { touchActivity(); enterApp(role, name); }
+        else doLogout(false);
+      } catch (e) {
+        doLogout(false);
+      }
+    });
+  </script>
+</body>
+</html>
